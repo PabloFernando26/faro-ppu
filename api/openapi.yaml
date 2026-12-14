@@ -1,0 +1,391 @@
+openapi: 3.1.0
+info:
+  title: Faro PPU API de referencia
+  version: 0.1.0
+  description: >-
+    Contrato de diseño. No existe aún un backend desplegado. Todas las respuestas
+    dependen de autorización por organización, sede, rol, recurso y propósito.
+servers:
+  - url: https://faro.example.invalid
+    description: Dominio ilustrativo, no operativo
+security:
+  - oidc: []
+tags:
+  - name: Cámaras
+  - name: Borde
+  - name: Pasos
+  - name: Revisión
+  - name: Evidencia
+  - name: Operación
+paths:
+  /health/ready:
+    get:
+      tags: [Operación]
+      summary: Estado técnico sin datos sensibles
+      security: []
+      responses:
+        '200':
+          description: Servicio disponible
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ready }
+  /v1/cameras:
+    get:
+      tags: [Cámaras]
+      summary: Cámaras visibles para el usuario
+      responses:
+        '200':
+          description: Cámaras de sedes autorizadas
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Camera' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Cámaras]
+      summary: Registrar cámara sin incluir credenciales en la solicitud
+      description: Requiere administrador y sitio autorizado. La conexión queda pendiente hasta su prueba.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewCamera' }
+      responses:
+        '201':
+          description: Cámara registrada en estado pendiente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Camera' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/edge/events:
+    post:
+      tags: [Borde]
+      summary: Ingestar un paso desde agente de borde
+      description: >-
+        Sólo mTLS de agente registrado. Idempotente por organizationId, cameraId
+        y edgeEventId. Rechazar reloj fuera de tolerancia o cámara no asignada.
+      security:
+        - edgeMTLS: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EdgeEvent' }
+      responses:
+        '202':
+          description: Evento recibido o duplicado idempotente
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [passageId, state]
+                properties:
+                  passageId: { type: string, format: uuid }
+                  state: { type: string, enum: [accepted, duplicate] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/passages/search:
+    post:
+      tags: [Pasos]
+      summary: Buscar pasos sin poner la PPU en URL o logs
+      description: Requiere motivo y autorización de búsqueda. No ofrece búsqueda parcial por defecto.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [siteId, from, to, purposeRef]
+              properties:
+                siteId: { type: string, format: uuid }
+                from: { type: string, format: date-time }
+                to: { type: string, format: date-time }
+                exactPlate:
+                  type: string
+                  minLength: 5
+                  maxLength: 12
+                  description: Valor transmitido por TLS; nunca registrar cuerpo ni parámetros sensibles.
+                cameraId: { type: string, format: uuid }
+                state: { type: string, enum: [confirmado, requiere_revision, sin_lectura, descartado] }
+                purposeRef: { type: string, minLength: 8, maxLength: 200 }
+                cursor: { type: string }
+                limit: { type: integer, minimum: 1, maximum: 100, default: 25 }
+      responses:
+        '200':
+          description: Resultados paginados y enmascarados según rol
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Passage' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/passages/{passageId}:
+    get:
+      tags: [Pasos]
+      summary: Detalle de un paso autorizado
+      parameters:
+        - $ref: '#/components/parameters/PassageId'
+      responses:
+        '200':
+          description: Paso; la PPU completa requiere permiso adicional
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Passage' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/passages/{passageId}/reviews:
+    post:
+      tags: [Revisión]
+      summary: Agregar una decisión sin sobrescribir la observación original
+      parameters:
+        - $ref: '#/components/parameters/PassageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, reason]
+              properties:
+                decision: { type: string, enum: [confirmar, corregir, descartar, escalar] }
+                correctedPlate: { type: string, minLength: 5, maxLength: 12 }
+                reason: { type: string, minLength: 8, maxLength: 1000 }
+      responses:
+        '201':
+          description: Decisión registrada y auditada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reviewId: { type: string, format: uuid }
+                  passageId: { type: string, format: uuid }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/exports:
+    post:
+      tags: [Evidencia]
+      summary: Solicitar exportación de evidencia con aprobación
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [siteId, passageIds, caseRef, reason]
+              properties:
+                siteId: { type: string, format: uuid }
+                passageIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, format: uuid }
+                caseRef: { type: string, minLength: 4, maxLength: 100 }
+                reason: { type: string, minLength: 8, maxLength: 1000 }
+      responses:
+        '202':
+          description: Solicitud pendiente; no devuelve imágenes aún
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exportId: { type: string, format: uuid }
+                  state: { type: string, const: pendiente }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/metrics/operations:
+    get:
+      tags: [Operación]
+      summary: KPI agregados por sitio y cámara
+      parameters:
+        - in: query
+          name: siteId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: period
+          required: true
+          schema: { type: string, enum: [day, week, month] }
+      responses:
+        '200':
+          description: Contadores agregados; aplicar umbral mínimo contra reidentificación
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  passages: { type: integer, minimum: 0 }
+                  reviewRate: { type: number, minimum: 0, maximum: 1 }
+                  camerasHealthy: { type: integer, minimum: 0 }
+                  camerasTotal: { type: integer, minimum: 0 }
+                  latencyP95Ms: { type: integer, minimum: 0 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/audit:
+    get:
+      tags: [Operación]
+      summary: Auditoría paginada para roles habilitados
+      parameters:
+        - in: query
+          name: siteId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        '200':
+          description: Acciones y accesos, con redacción de datos sensibles
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEvent' }
+                  nextCursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://identity.example.invalid/.well-known/openid-configuration
+    edgeMTLS:
+      type: mutualTLS
+  parameters:
+    PassageId:
+      in: path
+      name: passageId
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    Camera:
+      type: object
+      required: [id, siteId, name, status, adapterType]
+      properties:
+        id: { type: string, format: uuid }
+        siteId: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [pendiente, activa, degradada, caida, deshabilitada] }
+        adapterType: { type: string, enum: [onvif_t, onvif_m, onvif_s, rtsp, gateway, vendor] }
+        model: { type: [string, 'null'] }
+        firmware: { type: [string, 'null'] }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+    NewCamera:
+      type: object
+      required: [siteId, name, direction, adapterType, credentialSecretRef, streamEndpointRef]
+      properties:
+        siteId: { type: string, format: uuid }
+        name: { type: string, maxLength: 100 }
+        direction: { type: string, enum: [entrada, salida, ambos] }
+        adapterType: { type: string, enum: [onvif_t, onvif_m, onvif_s, rtsp, gateway, vendor] }
+        credentialSecretRef: { type: string, description: Referencia a secreto existente; nunca contraseña. }
+        streamEndpointRef: { type: string, description: Referencia a destino aprobado por red. }
+    Candidate:
+      type: object
+      required: [text, confidence]
+      properties:
+        text: { type: string, maxLength: 12 }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+    EdgeEvent:
+      type: object
+      required: [organizationId, cameraId, edgeEventId, occurredAt, direction, detectorVersion, ocrVersion, candidates]
+      properties:
+        organizationId: { type: string, format: uuid }
+        cameraId: { type: string, format: uuid }
+        edgeEventId: { type: string, maxLength: 128 }
+        occurredAt: { type: string, format: date-time }
+        direction: { type: string, enum: [entrada, salida, desconocida] }
+        detectorVersion: { type: string }
+        ocrVersion: { type: string }
+        qualityScore: { type: number, minimum: 0, maximum: 1 }
+        candidates:
+          type: array
+          maxItems: 3
+          items: { $ref: '#/components/schemas/Candidate' }
+        evidenceSha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+    Passage:
+      type: object
+      required: [id, siteId, cameraId, occurredAt, direction, state, plateMasked]
+      properties:
+        id: { type: string, format: uuid }
+        siteId: { type: string, format: uuid }
+        cameraId: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        direction: { type: string, enum: [entrada, salida, desconocida] }
+        state: { type: string, enum: [confirmado, requiere_revision, sin_lectura, descartado] }
+        plateMasked: { type: string, description: Valor por defecto para listados. }
+        plateFull: { type: string, description: Sólo con permiso y propósito explícito. }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        qualityScore: { type: number, minimum: 0, maximum: 1 }
+        evidenceAvailable: { type: boolean }
+    AuditEvent:
+      type: object
+      required: [id, occurredAt, actor, action, outcome]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: string }
+        purposeRef: { type: string }
+        outcome: { type: string, enum: [permitido, denegado, error] }
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+  responses:
+    BadRequest:
+      description: Solicitud inválida
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Falta autenticación válida
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Sin permiso para recurso, sede o propósito
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Recurso inexistente u oculto por autorización
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Estado incompatible o revisión duplicada
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: Límite de solicitudes excedido
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }

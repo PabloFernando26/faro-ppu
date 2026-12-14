@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1724">
+  <meta name="description" content="Faro PPU: prototipo de gestión de accesos y lectura de patentes chilenas con datos sintéticos.">
+  <title>Faro PPU · Centro de operaciones</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Navegación principal">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span><span><strong>FARO<span class="brand-light"> PPU</span></strong><small>VISION OPERATIVA</small></span></div>
+      <div class="workspace-label">ESPACIO DE TRABAJO <span>01 / 01</span></div>
+      <nav id="nav" class="nav"></nav>
+      <div class="sidebar-bottom"><span class="live-dot"></span><span>Simulación local activa</span><small>v0.1 · Diseño de producto</small></div>
+    </aside>
+    <main class="main">
+      <div class="demo-strip"><strong>DEMO · DATOS SINTÉTICOS</strong><span>Sin cámaras reales, OCR ni autenticación. Los controles sólo simulan flujos de producto.</span></div>
+      <header class="topbar"><div><div class="eyebrow" id="breadcrumb">CENTRO DE OPERACIONES / RESUMEN</div><h1 id="page-title">Visión general</h1><p id="page-description" class="subtitle">Estado de accesos y calidad de captura en un solo lugar.</p></div><div class="top-actions"><label class="role-control">Rol de vista <select id="role-select" aria-label="Simular rol de vista"><option value="supervisor">Supervisor</option><option value="operador">Operador</option><option value="admin">Administrador</option><option value="auditor">Auditor</option><option value="responsable">Responsable de datos</option></select></label><span class="avatar" aria-label="Usuario de demostración">FP</span></div></header>
+      <div id="content" aria-live="polite"></div>
+      <footer class="footer">FARO PPU <span>Proyecto de diseño · Chile · <span id="year"></span></span></footer>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>
