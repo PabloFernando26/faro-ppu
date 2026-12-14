@@ -15,7 +15,7 @@
 
 ## Probar la interfaz
 
-Abre [prototype/index.html](prototype/index.html) en un navegador. No requiere instalar dependencias. Puedes simular lecturas, filtrar eventos, revisar detecciones y observar el registro de auditoría de demostración. Los datos se pierden al cerrar la página.
+Abre la [demo pública](https://pablofernando26.github.io/faro-ppu/) o el archivo [prototype/index.html](prototype/index.html) en un navegador. No requiere instalar dependencias. Puedes simular lecturas, filtrar eventos, revisar detecciones y observar el registro de auditoría de demostración. Los datos se pierden al cerrar la página.
 
 ## Documentación
 
