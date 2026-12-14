@@ -130,7 +130,7 @@ document.addEventListener("click", event => {
     const original = item.plate;
     if (target.dataset.review === "corregir") item.plate = corrected;
     item.status = target.dataset.review === "descartar" ? "descartado" : "confirmado";
-    log(`Revisión: ${target.dataset.review}`, `${item.id} · original ${original}${corrected ? ` · corregida ${corrected}` : ""} · ${reason.slice(0, 180)}`);
+    log(`Revisión: ${target.dataset.review}`, `${item.id} · original ${mask(original)}${corrected ? ` · corregida ${mask(corrected)}` : ""} · ${reason.slice(0, 180)}`);
     render(); toast("Decisión guardada en esta sesión de demostración.");
   }
 });
